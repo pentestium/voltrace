@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Voltrace</string>
+    <string name="widget_off">Protection off</string>
+    <string name="widget_description">Shows whether Voltrace protection is on. Tap to switch it.</string>
+</resources>
