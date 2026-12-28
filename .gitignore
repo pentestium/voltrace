@@ -1,0 +1,40 @@
+# Build output
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Gradle and Kotlin caches
+.gradle/
+.kotlin/
+
+# Machine-specific settings (holds the local Android SDK path)
+local.properties
+
+# Signing keys: never commit these
+*.jks
+*.keystore
+keystore.properties
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Packet captures and other local data
+*.pcap
+
+# OS clutter
+.DS_Store
+Thumbs.db
+
+# Unedited screenshots straight from the phone
+docs/raw/
+
+# The one prebuilt app that is published with the source
+!release/Voltrace-*.apk
