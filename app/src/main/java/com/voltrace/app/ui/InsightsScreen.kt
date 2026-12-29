@@ -45,7 +45,7 @@ import java.util.Locale
 
 /** Saved history: totals, data per day and the top apps, countries and destinations. */
 @Composable
-fun InsightsScreen(labels: Map<String, String>) {
+fun InsightsScreen(labels: Map<String, String>, guard: (() -> Unit) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var days by rememberSaveable { mutableIntStateOf(7) }
     var reload by remember { mutableIntStateOf(0) }
@@ -105,8 +105,10 @@ fun InsightsScreen(labels: Map<String, String>) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    History.clearHistory()
-                    reload++
+                    guard {
+                        History.clearHistory()
+                        reload++
+                    }
                 }) { Text("Clear history") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },

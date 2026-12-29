@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -42,7 +44,13 @@ class FirewallVpnService : VpnService() {
         }
         val blocked = Prefs.blocked(this)
         val monitored = Prefs.monitored(this)
-        startForeground(NOTIFICATION_ID, buildNotification(monitored.size, blocked.size))
+        val notification = buildNotification(monitored.size, blocked.size)
+        if (Build.VERSION.SDK_INT >= 34) {
+            // Android 14+ wants the service type stated; VPN apps use the system-exempted type.
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
         if (!startTunnel(blocked, monitored)) {
             stopEverything()
             return START_NOT_STICKY
@@ -52,7 +60,6 @@ class FirewallVpnService : VpnService() {
     }
 
     private fun startTunnel(blocked: Set<String>, monitored: Set<String>): Boolean {
-        shutdownTunnel()
         val builder = Builder()
             .setSession("Voltrace")
             .setMtu(1500)
@@ -80,6 +87,10 @@ class FirewallVpnService : VpnService() {
             null
         } ?: return false
 
+        // The new tunnel is up before the old one is taken down, so reloading rules never leaves
+        // a moment in which blocked apps could reach the network.
+        closeTunnel()
+
         val writer = if (Prefs.pcapEnabled(this)) {
             try {
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -102,13 +113,14 @@ class FirewallVpnService : VpnService() {
             blockedDomainList = Prefs.blockedDomains(this),
             alerts = if (alertCountry || alertHost) AlertCenter(this, alertCountry, alertHost) else null,
             matcher = Blocklists.matcher(this),
+            blockUnknownOwner = monitored.isEmpty(),
         ).also { it.start() }
         running.value = true
         Toggle.refreshControls(this)
         return true
     }
 
-    private fun shutdownTunnel() {
+    private fun closeTunnel() {
         engine?.stop()
         engine = null
         pcap?.close()
@@ -118,6 +130,10 @@ class FirewallVpnService : VpnService() {
         } catch (_: Exception) {
         }
         tun = null
+    }
+
+    private fun shutdownTunnel() {
+        closeTunnel()
         running.value = false
         Toggle.refreshControls(this)
     }

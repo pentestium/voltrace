@@ -36,7 +36,8 @@ there is no account, no server and no analytics.
   (TLS, HTTP, DNS, QUIC), bytes sent and received, and the destination country.
 - Filter by app, status (open, closed, blocked, failed), country, or free text.
 - Packet view per connection: direction, TCP flags, sequence numbers, length and a hex dump.
-- Capture to standard `.pcap` files, for the whole session, one app, or one connection.
+- Capture to standard `.pcap` files, for the whole session, one app, or one connection, and
+  save them on the phone or send them straight to an SMB server.
 
 **History and alerts**
 - Connections are kept on the phone for 30 days, with per-day charts and top apps,
@@ -44,8 +45,12 @@ there is no account, no server and no analytics.
 - A notification the first time an app contacts a new country or a new host.
 
 **Network tools**
-- Wi-Fi device scan, camera-like device check, connection troubleshooting
+- Wi-Fi device scan that names devices and what they are, camera-like device check, connection troubleshooting
   (ping, traceroute, port scan), internet check and speed test.
+
+**File shares**
+- SMB/CIFS client for Windows PCs, NAS boxes and Samba servers: saved server profiles, browse
+  shares, download, upload, create folders and delete.
 
 **Convenience**
 - Quick Settings tile and home-screen widget to switch protection on or off.
@@ -72,8 +77,10 @@ Apps you have not marked keep using the network directly and are not touched.
 - **Name-based rules can be dodged.** An app that uses its own encrypted DNS and hides the
   site name can get past domain rules and blocklists. Country rules still apply.
 - **Country is approximate.** It reflects where an address is registered.
-- **Device scan is basic.** Android 11+ does not let apps read hardware (MAC) addresses, so
-  device makers cannot be shown, and the camera check is a heuristic, not proof.
+- **Device recognition is best-effort.** Devices are identified from what they announce
+  (Bonjour, UPnP, NetBIOS) and from their open ports. Android 11+ does not let apps read
+  hardware (MAC) addresses, so a device that announces nothing stays unidentified. The camera
+  check is a heuristic, not proof.
 
 ## Requirements
 
@@ -81,13 +88,32 @@ Apps you have not marked keep using the network directly and are not touched.
 
 ## Download
 
-A prebuilt APK is in [`release/`](release/). It is signed with a throwaway test key, so Android
-will ask you to allow installing from an unknown source, and a later build signed with a
-different key will not install over it.
+Prebuilt APKs are on the repository's **Releases** page, one per Android version (they are
+the same app; pick the one matching your phone, or `android16` if unsure). Android will ask
+you to allow installing from an unknown source.
+
+Builds from version 1.1 on are signed with the project's release key. The earlier 1.0 test
+build used a different key, so uninstall 1.0 before installing a newer version; that clears
+its rules and history.
+
+## Security notes
+
+- **Turn on Always-on VPN.** In Android's settings, under VPN, enable *Always-on VPN* and
+  *Block connections without VPN* for Voltrace. Without it, apps regain network access whenever
+  Voltrace is not running, for example after the system stops it.
+- **Captures are private.** `.pcap` files hold real traffic, so they are kept in the app's
+  private storage and leave it only when you export one.
+- **Secrets stay on the phone.** Saved SMB passwords are encrypted with a key in the Android
+  Keystore, and nothing is included in backups or device transfers.
+- **Cleartext is off.** The app refuses unencrypted HTTP, except for the look-ups it makes to
+  devices on your own network during a scan, which only speak plain HTTP.
+- **App lock is a convenience barrier.** It stops someone holding your unlocked phone from
+  changing rules in the app; it does not protect against someone who can clear the app's data
+  or uninstall it.
 
 ## Building
 
-You need JDK 17 and the Android SDK (platform 34, build-tools 34).
+You need JDK 17 and the Android SDK (platform 36). The app targets Android 16 (API 36).
 
 1. Create `local.properties` in the project root pointing at your SDK:
    ```
@@ -100,6 +126,26 @@ You need JDK 17 and the Android SDK (platform 34, build-tools 34).
 3. The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 Opening the folder in Android Studio works too.
+
+### One APK per Android version
+
+`build-all.ps1` (Windows) and `build-all.sh` (Linux, macOS) build a signed release APK for
+each Android version from 10 to 17 into `dist/`. The APKs are the same app; they differ only
+in the Android version they declare as their target.
+
+```
+./build-all.sh              # all eight
+./build-all.sh 15 16 17     # only these
+VOLTRACE_VERSION=1.2 ./build-all.sh
+```
+
+```
+.\build-all.ps1 -Only 15,16,17 -Version 1.2
+```
+
+Signing: give the script a properties file with `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword` (`-SigningProps` or `VOLTRACE_SIGNING_PROPS`), kept outside the repository.
+Without one it falls back to the Android debug key, which is fine for testing only.
 
 ## Project layout
 
@@ -122,6 +168,7 @@ Opening the folder in Android Studio works too.
 | `POST_NOTIFICATIONS` | Status notification and alerts |
 | `RECEIVE_BOOT_COMPLETED` | Switch protection back on after a reboot |
 | `USE_BIOMETRIC` | App lock |
+| `ACCESS_LOCAL_NETWORK` | Reach devices on your own network (asked for on Android 17+) |
 | `INTERNET` | Forward traffic, download blocklists, run the tools |
 
 ## Third-party data and services
@@ -132,6 +179,8 @@ Opening the folder in Android Studio works too.
 - **Blocklists:** downloaded at the user's request from their publishers (Peter Lowe's list,
   StevenBlack hosts, AdGuard DNS filter). They are not bundled and keep their own licences.
 - **Speed test:** uses Cloudflare's public speed test endpoints.
+- **SMB client:** [jcifs-ng](https://github.com/AgNO3/jcifs-ng) (LGPL-2.1) with
+  [Bouncy Castle](https://www.bouncycastle.org) for its cryptography.
 
 ## Responsible use
 

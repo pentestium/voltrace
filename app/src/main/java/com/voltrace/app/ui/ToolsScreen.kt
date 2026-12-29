@@ -1,6 +1,12 @@
 package com.voltrace.app.ui
 
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,11 +73,23 @@ private val tools = listOf(
     Tool("speed", "Test internet speed", "Measure download, upload and latency.", R.drawable.ic_speed),
     Tool("alerts", "Real-time alerts", "Hear when an app contacts somewhere new.", R.drawable.ic_bell),
     Tool("trouble", "Troubleshoot", "Ping, traceroute and open-port scan.", R.drawable.ic_search),
+    Tool("smb", "File shares (SMB)", "Browse, download and upload on PCs and NAS boxes.", R.drawable.ic_storage),
     Tool("captures", "Packet captures", "Record traffic to .pcap files and export them.", R.drawable.ic_folder),
 )
 
 @Composable
 fun ToolsScreen(onOpen: (String) -> Unit) {
+    // Android 17 asks the user before an app built for it may talk to devices on the local network.
+    val context = LocalContext.current
+    val askLocalNetwork = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+        if (Build.VERSION.SDK_INT >= 37 && context.applicationInfo.targetSdkVersion >= 37 &&
+            ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askLocalNetwork.launch(permission)
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -148,16 +166,38 @@ private fun Note(text: String) {
 @Composable
 private fun DeviceRow(d: Device, trailing: @Composable () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
+    val kind = d.kind?.lowercase().orEmpty()
+    val icon = when {
+        d.isRouter -> R.drawable.ic_globe
+        "camera" in kind || "tv" in kind || "chromecast" in kind || "player" in kind -> R.drawable.ic_videocam
+        "printer" in kind || "scanner" in kind -> R.drawable.ic_folder
+        "phone" in kind || "ipad" in kind || "android" in kind -> R.drawable.ic_apps
+        else -> R.drawable.ic_wifi
+    }
     Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconCircle(R.drawable.ic_wifi, size = 40.dp)
+        IconCircle(icon, size = 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                d.name ?: if (d.isThisPhone) "This phone" else if (d.isRouter) "Router" else "Unnamed device",
+                d.name ?: d.kind ?: "Unidentified device",
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // What it is and who made it, when the device said so or its open ports gave it away.
+            val what = listOfNotNull(
+                d.kind.takeIf { d.name != null },
+                listOfNotNull(d.maker, d.model).joinToString(" ").ifEmpty { null },
+            ).joinToString(" · ")
+            if (what.isNotEmpty()) {
+                Text(
+                    what,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(d.ip, style = MonoSmall, color = scheme.onSurfaceVariant)
         }
         when {
@@ -223,7 +263,7 @@ fun RecapScreen(onBack: () -> Unit) {
                 HorizontalDivider()
             }
         }
-        Note("Devices that ignore ping do not show up. Android no longer lets apps read hardware addresses, so the maker of a device cannot be shown.")
+        Note("Devices are recognised from what they announce on the network (Bonjour, UPnP, NetBIOS) and from their open ports. Phones and other devices that announce nothing and keep every port closed stay unidentified, because Android no longer lets apps read hardware addresses.")
     }
 }
 

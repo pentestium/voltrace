@@ -71,6 +71,27 @@ class DomainMatcher(
     }
 }
 
+/** Stops reading after [limit] bytes, so a misbehaving server cannot fill the phone's memory. */
+private class Limited(private val source: java.io.InputStream, private var limit: Long) : java.io.InputStream() {
+    override fun read(): Int {
+        if (limit <= 0) return -1
+        val b = source.read()
+        if (b >= 0) limit--
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        if (limit <= 0) return -1
+        val n = source.read(b, off, minOf(len.toLong(), limit).toInt())
+        if (n > 0) limit -= n
+        return n
+    }
+
+    override fun close() = source.close()
+}
+
+private const val MAX_LIST_BYTES = 40L * 1024 * 1024
+
 object Blocklists {
     val catalog = listOf(
         ListInfo(
@@ -158,8 +179,10 @@ object Blocklists {
             if (conn.responseCode != 200) throw java.io.IOException("Server answered ${conn.responseCode}")
             var size = 0
             var hashes = LongArray(1 shl 16)
-            conn.inputStream.bufferedReader().useLines { lines ->
+            // A list is plain text of a few megabytes; anything far beyond that is refused.
+            Limited(conn.inputStream, MAX_LIST_BYTES).bufferedReader().useLines { lines ->
                 for (line in lines) {
+                    if (line.length > 300) continue
                     val domain = parseLine(line) ?: continue
                     if (size == hashes.size) hashes = hashes.copyOf(size * 2)
                     hashes[size++] = hash(domain)

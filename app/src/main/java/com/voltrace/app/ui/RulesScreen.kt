@@ -54,7 +54,7 @@ fun RulesScreen(vm: MainViewModel, guard: (() -> Unit) -> Unit, onOpenBlocklists
     val activity = LocalContext.current as FragmentActivity
     val lists by vm.lists.collectAsStateWithLifecycle()
     val appLock by vm.appLock.collectAsStateWithLifecycle()
-    var lockError by remember { mutableStateOf(false) }
+    var lockError by remember { mutableStateOf<String?>(null) }
     val scheme = MaterialTheme.colorScheme
     val countries by vm.blockedCountries.collectAsStateWithLifecycle()
     val domains by vm.blockedDomains.collectAsStateWithLifecycle()
@@ -107,21 +107,19 @@ fun RulesScreen(vm: MainViewModel, guard: (() -> Unit) -> Unit, onOpenBlocklists
                 Column(Modifier.weight(1f)) {
                     Text("App lock", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (lockError) "Set up a fingerprint or screen lock in the phone's settings first."
-                        else "Ask for fingerprint or screen-lock PIN before rules can be changed",
+                        lockError ?: "Ask for fingerprint or screen-lock PIN before rules can be changed",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (lockError) scheme.error else scheme.onSurfaceVariant,
+                        color = if (lockError != null) scheme.error else scheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = appLock,
                     onCheckedChange = { on ->
-                        if (!Lock.available(activity)) {
-                            lockError = true
-                        } else {
+                        val problem = Lock.problem(activity)
+                        lockError = problem
+                        if (problem == null) {
                             // Turning the lock on or off always asks, even inside the unlocked window.
-                            lockError = false
                             Lock.prompt(activity) {
                                 vm.markUnlocked()
                                 vm.setAppLock(on)

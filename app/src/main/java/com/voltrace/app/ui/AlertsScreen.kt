@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 
 /** Settings for new-destination alerts and the list of alerts raised so far. */
 @Composable
-fun AlertsScreen(vm: MainViewModel, labels: Map<String, String>, onBack: () -> Unit) {
+fun AlertsScreen(vm: MainViewModel, labels: Map<String, String>, guard: (() -> Unit) -> Unit, onBack: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val newCountry by vm.alertNewCountry.collectAsStateWithLifecycle()
     val newHost by vm.alertNewHost.collectAsStateWithLifecycle()
@@ -46,9 +46,9 @@ fun AlertsScreen(vm: MainViewModel, labels: Map<String, String>, onBack: () -> U
     ToolPage("Real-time alerts", onBack) {
         BorderCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                SwitchRow("New country", "When a watched app contacts a country for the first time", newCountry) { vm.setAlertNewCountry(it) }
+                SwitchRow("New country", "When a watched app contacts a country for the first time", newCountry) { on -> guard { vm.setAlertNewCountry(on) } }
                 HorizontalDivider()
-                SwitchRow("New host", "When a watched app contacts a server name for the first time. Busy at first.", newHost) { vm.setAlertNewHost(it) }
+                SwitchRow("New host", "When a watched app contacts a server name for the first time. Busy at first.", newHost) { on -> guard { vm.setAlertNewHost(on) } }
             }
         }
         val list = items

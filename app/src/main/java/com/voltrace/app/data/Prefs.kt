@@ -76,9 +76,24 @@ object Prefs {
         sp(c).edit().putBoolean("alertHost", value).apply()
     }
 
+    /**
+     * Captures hold real traffic, so they live in the app's private storage, where no other app
+     * can read them on any Android version. Captures from older builds are moved in.
+     */
     fun pcapDir(c: Context): File {
-        val dir = File(c.getExternalFilesDir(null) ?: c.filesDir, "pcap")
+        val dir = File(c.filesDir, "pcap")
         dir.mkdirs()
+        try {
+            val old = c.getExternalFilesDir(null)?.let { File(it, "pcap") }
+            old?.listFiles()?.forEach { f ->
+                val target = File(dir, f.name)
+                if (!f.renameTo(target)) {
+                    f.copyTo(target, overwrite = true)
+                    f.delete()
+                }
+            }
+        } catch (_: Exception) {
+        }
         return dir
     }
 }

@@ -46,7 +46,7 @@ import com.voltrace.app.data.ConnStatus
 import com.voltrace.app.data.GeoIp
 
 @Composable
-fun ConnectionsScreen(vm: MainViewModel, labels: Map<String, String>, onOpen: (Long) -> Unit) {
+fun ConnectionsScreen(vm: MainViewModel, labels: Map<String, String>, guard: (() -> Unit) -> Unit, onOpen: (Long) -> Unit) {
     val exportPcap = rememberPcapExporter()
     val scheme = MaterialTheme.colorScheme
     val all by vm.connections.collectAsStateWithLifecycle()
@@ -94,7 +94,7 @@ fun ConnectionsScreen(vm: MainViewModel, labels: Map<String, String>, onOpen: (L
     LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp)) {
         item(key = "title") {
             ScreenTitle("Connections") {
-                TextButton(onClick = { vm.clearLog() }, enabled = all.isNotEmpty()) { Text("Clear log") }
+                TextButton(onClick = { guard { vm.clearLog() } }, enabled = all.isNotEmpty()) { Text("Clear log") }
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

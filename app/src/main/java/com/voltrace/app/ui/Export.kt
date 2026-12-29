@@ -4,6 +4,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +31,8 @@ fun rememberPcapExporter(): (fileName: String, connections: List<ConnInfo>) -> U
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<File?>(null) }
+    var ready by remember { mutableStateOf<Pair<File, String>?>(null) }
+    var sending by remember { mutableStateOf<Pair<File, String>?>(null) }
 
     val saveAs = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.tcpdump.pcap")
@@ -50,6 +55,30 @@ fun rememberPcapExporter(): (fileName: String, connections: List<ConnInfo>) -> U
         }
     }
 
+    ready?.let { (file, name) ->
+        AlertDialog(
+            onDismissRequest = { ready = null },
+            title = { Text("Capture ready") },
+            text = { Text("$name\nSave it on this phone, or send it to a saved SMB server.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ready = null
+                    pending = file
+                    saveAs.launch(name)
+                }) { Text("Save on phone") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    ready = null
+                    sending = file to name
+                }) { Text("Send to server") }
+            },
+        )
+    }
+    sending?.let { (file, name) ->
+        SmbSendDialog(file = file, fileName = name, onClose = { sending = null })
+    }
+
     return remember {
         { fileName: String, connections: List<ConnInfo> ->
             scope.launch {
@@ -69,8 +98,7 @@ fun rememberPcapExporter(): (fileName: String, connections: List<ConnInfo>) -> U
                         Toast.LENGTH_LONG,
                     ).show()
                 } else {
-                    pending = out
-                    saveAs.launch(fileName)
+                    ready = out to fileName
                 }
             }
             Unit

@@ -17,20 +17,7 @@ class VoltraceWidget : AppWidgetProvider() {
         for (id in ids) manager.updateAppWidget(id, views)
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action != ACTION_TOGGLE) return
-        if (!Toggle.toggle(context)) {
-            try {
-                context.startActivity(Toggle.openApp(context))
-            } catch (_: Exception) {
-            }
-        }
-        refresh(context)
-    }
-
     companion object {
-        private const val ACTION_TOGGLE = "com.voltrace.app.WIDGET_TOGGLE"
         private const val MINT = 0xFF4DFABA.toInt()
         private const val DIM = 0xFFB3C0E0.toInt()
 
@@ -48,7 +35,7 @@ class VoltraceWidget : AppWidgetProvider() {
                 )
             } else {
                 PendingIntent.getBroadcast(
-                    context, 11, Intent(context, VoltraceWidget::class.java).setAction(ACTION_TOGGLE),
+                    context, 11, Intent(context, ToggleReceiver::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
             }

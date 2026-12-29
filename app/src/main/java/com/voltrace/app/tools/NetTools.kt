@@ -2,6 +2,7 @@ package com.voltrace.app.tools
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -24,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 /** The Wi-Fi network this phone is on. */
-data class WifiNet(val address: String, val prefix: Int, val gateway: String?) {
+data class WifiNet(val address: String, val prefix: Int, val gateway: String?, val network: Network? = null) {
     /** First three octets, e.g. "192.168.1." */
     val base: String get() = address.substringBeforeLast('.') + "."
 }
@@ -35,6 +36,12 @@ data class Device(
     val isRouter: Boolean,
     val isThisPhone: Boolean,
     val pingMs: Double?,
+    /** What it is, e.g. "Printer" or "TV or Chromecast", when it could be worked out. */
+    val kind: String? = null,
+    val maker: String? = null,
+    val model: String? = null,
+    /** How it was recognised: announcement protocols and open ports. */
+    val clues: String? = null,
 )
 
 data class PingResult(val ok: Boolean, val ms: Double?, val from: String?, val output: String)
@@ -56,7 +63,7 @@ object NetTools {
             val props = cm.getLinkProperties(network) ?: continue
             val link = props.linkAddresses.firstOrNull { it.address is Inet4Address } ?: continue
             val gateway = props.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway
-            return WifiNet(link.address.hostAddress ?: continue, link.prefixLength, gateway?.hostAddress)
+            return WifiNet(link.address.hostAddress ?: continue, link.prefixLength, gateway?.hostAddress, network)
         }
         return null
     }
@@ -98,15 +105,21 @@ object NetTools {
     // ------------------------------------------------------------------ device scan
 
     /**
-     * Finds devices on the phone's Wi-Fi by pinging every address of its /24 range.
-     * Devices that ignore ping stay invisible, and Android no longer lets apps read hardware
-     * (MAC) addresses, so makers cannot be identified.
+     * Finds the devices on the phone's Wi-Fi and works out what they are.
+     *
+     * Every address of the /24 range is pinged, and at the same time devices are asked to
+     * describe themselves over Bonjour and UPnP. Each device found is then asked for its
+     * NetBIOS name and checked for a few telltale open ports. Android no longer lets apps read
+     * hardware (MAC) addresses, so a device that announces nothing can only be guessed at.
      */
     suspend fun scan(net: WifiNet, onProgress: (done: Int, found: Int) -> Unit): List<Device> = coroutineScope {
+        val bonjour = async(Dispatchers.IO) { Discovery.mdns(net.network, 4500) }
+        val upnp = async(Dispatchers.IO) { Discovery.ssdp(net.network, 4000) }
+
         val gate = Semaphore(48)
         val done = AtomicInteger(0)
         val found = AtomicInteger(0)
-        val jobs = (1..254).map { n ->
+        val pings = (1..254).map { n ->
             async(Dispatchers.IO) {
                 val ip = net.base + n
                 val result = gate.withPermit {
@@ -114,13 +127,53 @@ object NetTools {
                 }
                 if (result.ok) found.incrementAndGet()
                 onProgress(done.incrementAndGet(), found.get())
-                if (!result.ok) null else {
-                    val name = if (ip == net.address) null else reverseName(ip)
-                    Device(ip, name, ip == net.gateway, ip == net.address, result.ms)
-                }
+                if (result.ok) ip to result.ms else null
+            }
+        }.awaitAll().filterNotNull().toMap()
+
+        val announced = HashMap<String, Found>()
+        for ((ip, f) in bonjour.await()) announced.getOrPut(ip) { Found() }.merge(f)
+        for ((ip, f) in upnp.await()) announced.getOrPut(ip) { Found() }.merge(f)
+
+        // Devices that ignore ping but announced themselves still count.
+        val ips = (pings.keys + announced.keys.filter { it.startsWith(net.base) }).distinct()
+        val probeGate = Semaphore(16)
+        ips.map { ip ->
+            async(Dispatchers.IO) {
+                probeGate.withPermit { identify(net, ip, pings[ip], announced[ip]) }
+            }
+        }.awaitAll().sortedBy { it.ip.substringAfterLast('.').toIntOrNull() ?: 0 }
+    }
+
+    private suspend fun identify(net: WifiNet, ip: String, pingMs: Double?, announced: Found?): Device = coroutineScope {
+        val self = ip == net.address
+        val router = ip == net.gateway
+        val f = Found().apply { merge(announced) }
+        if (self) {
+            return@coroutineScope Device(
+                ip, android.os.Build.MODEL, router, true, pingMs,
+                kind = "This phone", maker = android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() },
+            )
+        }
+        val open = Discovery.fingerprintPorts.map { port ->
+            async(Dispatchers.IO) { if (portOpen(ip, port, 350, net.network)) port else null }
+        }.awaitAll().filterNotNull().toSet()
+
+        if (f.name == null) f.name = Discovery.netbiosName(net.network, ip)
+        if (f.name == null) f.name = reverseName(ip)
+        if (f.name == null) {
+            val webPort = listOf(80, 8080).firstOrNull { it in open }
+            if (webPort != null) f.name = Discovery.webTitle(net.network, ip, webPort)
+        }
+        if (f.kind == null || f.kind == "Device" || f.kind == "Device with a web page") {
+            Discovery.kindFromPorts(open)?.let { (kind, maker) ->
+                f.kind = kind
+                if (f.maker == null) f.maker = maker
             }
         }
-        jobs.awaitAll().filterNotNull().sortedBy { it.ip.substringAfterLast('.').toInt() }
+        if (router) f.kind = "Router"
+        val clues = (f.services.toList() + open.sorted().map { "port $it" }).joinToString(", ").ifEmpty { null }
+        Device(ip, f.name, router, false, pingMs, f.kind, f.maker, f.model, clues)
     }
 
     private fun reverseName(ip: String): String? = try {
@@ -132,8 +185,9 @@ object NetTools {
 
     // ------------------------------------------------------------------ ports
 
-    fun portOpen(host: String, port: Int, timeoutMs: Int = 500): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(host, port), timeoutMs) }
+    fun portOpen(host: String, port: Int, timeoutMs: Int = 500, network: Network? = null): Boolean = try {
+        // Bound to the Wi-Fi network when given, so local devices are reached even if mobile data is the default.
+        (network?.socketFactory?.createSocket() ?: Socket()).use { it.connect(InetSocketAddress(host, port), timeoutMs) }
         true
     } catch (e: Exception) {
         false
@@ -192,25 +246,8 @@ object NetTools {
     /** Lower-cased headers and start of the home page of a device's web interface, if it has one. */
     private fun webBanner(ip: String): String {
         for (port in intArrayOf(80, 8080)) {
-            try {
-                val conn = URL("http://$ip:$port/").openConnection() as HttpURLConnection
-                conn.connectTimeout = 500
-                conn.readTimeout = 900
-                conn.instanceFollowRedirects = false
-                val sb = StringBuilder()
-                sb.append(conn.getHeaderField("Server") ?: "").append(' ')
-                sb.append(conn.getHeaderField("WWW-Authenticate") ?: "").append(' ')
-                try {
-                    val stream = if (conn.responseCode < 400) conn.inputStream else conn.errorStream
-                    val buf = ByteArray(3000)
-                    val n = stream?.read(buf) ?: -1
-                    if (n > 0) sb.append(String(buf, 0, n, Charsets.ISO_8859_1))
-                } catch (_: Exception) {
-                }
-                conn.disconnect()
-                return sb.toString().lowercase()
-            } catch (_: Exception) {
-            }
+            val reply = Discovery.httpGet(null, ip, port, "/", 4000, 900)
+            if (reply != null) return reply.lowercase()
         }
         return ""
     }

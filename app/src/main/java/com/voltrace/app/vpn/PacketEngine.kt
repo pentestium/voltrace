@@ -42,6 +42,7 @@ private const val ACK = 0x10
 private const val RCV_WINDOW = 65535
 private const val MAX_MSS = 1460
 private const val MAX_UDP_FLOWS = 512
+private const val MAX_TCP_CONNECTIONS = 2048
 
 private const val TCP_IDLE_MS = 2 * 60 * 60 * 1000L
 private const val TCP_CLOSING_IDLE_MS = 2 * 60 * 1000L
@@ -113,6 +114,8 @@ class PacketEngine(
     blockedDomainList: Set<String> = emptySet(),
     private val alerts: AlertCenter? = null,
     private val matcher: DomainMatcher? = null,
+    /** When only blocked apps are routed here, traffic whose owner cannot be found is blocked too. */
+    private val blockUnknownOwner: Boolean = false,
 ) {
     private val blockedDomains: Set<String> = blockedDomainList.map { it.lowercase().trim('.') }.toSet()
 
@@ -372,6 +375,11 @@ class PacketEngine(
         if (reason != null) {
             sendTcp(key, 0, seq + 1, RST or ACK, 0)
             logBlocked(uid, "TCP", key, reason)
+            return
+        }
+        if (tcp.size >= MAX_TCP_CONNECTIONS) {
+            // An app opening connections without limit must not exhaust the forwarder.
+            sendTcp(key, 0, seq + 1, RST or ACK, 0)
             return
         }
         val rec = ConnectionLog.add(uid, pkgOf(uid), "TCP", ipToString(key.dstIp), key.dstPort, ConnStatus.ACTIVE)
@@ -818,6 +826,7 @@ class PacketEngine(
     /** Which rule, if any, forbids this app from reaching this address. */
     private fun blockReason(uid: Int, dstIp: Int): String? {
         if (isBlocked(uid)) return "App rule"
+        if (uid < 0 && blockUnknownOwner) return "App rule"
         if (dstIp == virtualDnsIp) return null
         if (blockedCountries.isNotEmpty()) {
             val country = GeoIp.country(dstIp)

@@ -51,6 +51,7 @@ import com.voltrace.app.ui.InsightsScreen
 import com.voltrace.app.ui.OutageScreen
 import com.voltrace.app.ui.RecapScreen
 import com.voltrace.app.ui.RulesScreen
+import com.voltrace.app.ui.SmbScreen
 import com.voltrace.app.ui.SpeedScreen
 import com.voltrace.app.ui.ToolsScreen
 import com.voltrace.app.ui.TroubleScreen
@@ -145,10 +146,11 @@ fun VoltraceApp(vm: MainViewModel = viewModel()) {
             "cameras" -> CamerasScreen(close)
             "outage" -> OutageScreen(close)
             "speed" -> SpeedScreen(close)
-            "alerts" -> AlertsScreen(vm, labels, close)
+            "alerts" -> AlertsScreen(vm, labels, guard, close)
             "blocklists" -> BlocklistsScreen(vm, guard, close)
+            "smb" -> SmbScreen(close)
             "trouble" -> TroubleScreen(close)
-            else -> CapturesPage(vm, running, close)
+            else -> CapturesPage(vm, running, guard, close)
         }
         return
     }
@@ -206,8 +208,8 @@ fun VoltraceApp(vm: MainViewModel = viewModel()) {
                     },
                     guard = guard,
                 )
-                1 -> ConnectionsScreen(vm = vm, labels = labels, onOpen = { detailId = it })
-                2 -> InsightsScreen(labels = labels)
+                1 -> ConnectionsScreen(vm = vm, labels = labels, guard = guard, onOpen = { detailId = it })
+                2 -> InsightsScreen(labels = labels, guard = guard)
                 3 -> ToolsScreen(onOpen = { toolId = it })
                 else -> RulesScreen(vm = vm, guard = guard, onOpenBlocklists = { toolId = "blocklists" })
             }
@@ -217,7 +219,7 @@ fun VoltraceApp(vm: MainViewModel = viewModel()) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CapturesPage(vm: MainViewModel, running: Boolean, onBack: () -> Unit) {
+private fun CapturesPage(vm: MainViewModel, running: Boolean, guard: (() -> Unit) -> Unit, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -234,6 +236,6 @@ private fun CapturesPage(vm: MainViewModel, running: Boolean, onBack: () -> Unit
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-        ) { CapturesScreen(vm = vm, running = running) }
+        ) { CapturesScreen(vm = vm, running = running, guard = guard) }
     }
 }

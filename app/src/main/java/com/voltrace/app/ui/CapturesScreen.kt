@@ -52,12 +52,13 @@ private fun listCaptures(context: Context): List<File> =
         .orEmpty()
 
 @Composable
-fun CapturesScreen(vm: MainViewModel, running: Boolean) {
+fun CapturesScreen(vm: MainViewModel, running: Boolean, guard: (() -> Unit) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pcapEnabled by vm.pcapEnabled.collectAsStateWithLifecycle()
     var files by remember { mutableStateOf(listCaptures(context)) }
     var pendingExport by remember { mutableStateOf<File?>(null) }
+    var sending by remember { mutableStateOf<File?>(null) }
 
     // Keep sizes fresh while a capture is being written.
     LaunchedEffect(running, pcapEnabled) {
@@ -104,7 +105,7 @@ fun CapturesScreen(vm: MainViewModel, running: Boolean) {
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Switch(checked = pcapEnabled, onCheckedChange = { vm.setPcapEnabled(it) })
+                    Switch(checked = pcapEnabled, onCheckedChange = { on -> guard { vm.setPcapEnabled(on) } })
                 }
             }
         }
@@ -131,21 +132,28 @@ fun CapturesScreen(vm: MainViewModel, running: Boolean) {
                 TextButton(onClick = {
                     pendingExport = file
                     saveAs.launch(file.name)
-                }) { Text("Save to…") }
+                }) { Text("Save") }
+                TextButton(onClick = { sending = file }) { Text("Send") }
                 IconButton(onClick = {
-                    file.delete()
-                    files = listCaptures(context)
+                    guard {
+                        file.delete()
+                        files = listCaptures(context)
+                    }
                 }) { Icon(Icons.Filled.Delete, contentDescription = "Delete ${file.name}") }
             }
             HorizontalDivider()
         }
         item(key = "path") {
             Text(
-                "Files are stored in ${Prefs.pcapDir(context).absolutePath}",
+                "Captures are kept in the app's private storage, where other apps cannot read them. Save copies one to the phone's files; Send copies it to a saved SMB server.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
+    }
+
+    sending?.let { file ->
+        SmbSendDialog(file = file, fileName = file.name, onClose = { sending = null })
     }
 }
